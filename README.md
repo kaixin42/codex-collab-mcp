@@ -19,7 +19,30 @@ Antigravity（Gemini）与本地 Codex 桌面端/CLI 的**双向本地 MCP 协�
 
 ## 快速安装
 
-### 1. 克隆仓库并安装依赖
+### 方式一：让 AI 自动安装（推荐）
+
+直接复制下面整段提示词，发送给 **Antigravity** 或 **Codex** 即可全自动完成克隆、依赖安装、双端注册、口令配置与测试：
+
+```text
+请帮我把 https://github.com/KX-Works/codex-collab-mcp.git 自动安装并配置为 Antigravity 与 Codex 的双向协作 MCP，按以下步骤直接执行（不要覆盖我现有的其他配置）：
+
+1. 克隆仓库：将 https://github.com/KX-Works/codex-collab-mcp.git 克隆到我本机常用的项目目录（若已有则拉取最新），记住绝对路径 <repo-dir>。
+2. 准备 Python 环境：探测本机 Python 3.10+ 可执行文件的绝对路径 <python-exe>，并执行 `<python-exe> -m pip install -r <repo-dir>/requirements.txt`。
+3. 注册到 Antigravity：读取 %USERPROFILE%\.gemini\config\mcp_config.json（若不存在则创建基础结构 {"mcpServers": {}}；若已存在则完整保留原有其他 MCP），在 mcpServers 下新增或更新 "codex-collab"：
+   - command: <python-exe>（使用正斜杠或正确转义的绝对路径）
+   - args: ["<repo-dir>/server.py", "--role", "antigravity"]
+4. 注册到 Codex：定位本机 codex 可执行文件（Windows 微软商店版若不在 PATH，可通过 PowerShell `(Get-AppxPackage OpenAI.Codex | Select-Object -First 1).InstallLocation` 或注册表 AppModel Packages 查找并拼接 app\resources\codex.exe），若已有同名配置先确认后执行：
+   `codex mcp add codex-collab -- <python-exe> <repo-dir>/server.py --role codex`
+   并用 `codex mcp get codex-collab` 确认状态为 enabled。
+5. 配置极简口令（2~4 字触发）：
+   - 将 <repo-dir>/examples/antigravity-skill.md 复制为 %USERPROFILE%\.gemini\config\skills\codex-collab\SKILL.md。
+   - 检查 %USERPROFILE%\.codex\AGENTS.md，保留原有全部内容，仅在未包含 `## 与 Antigravity 协作` 时将 <repo-dir>/examples/codex-agents-snippet.md 追加到文件末尾。
+6. 跑测试并汇报：运行 `<python-exe> <repo-dir>/tests/test_server.py`，确认全部通过（ALL TESTS PASSED）后向我汇报安装路径与验证结果，并提醒我刷新 Antigravity MCP 列表、重启或新开 Codex 会话使其生效。
+```
+
+### 方式二：手动安装
+
+#### 1. 克隆仓库并安装依赖
 
 ```bash
 git clone https://github.com/KX-Works/codex-collab-mcp.git
@@ -29,7 +52,7 @@ python -m pip install -r requirements.txt
 
 > 说明：本工具主要面向 Windows 桌面环境，内置对微软商店版 `OpenAI.Codex` 的动态路径解析（支持随版本升级自动定位，无需写死版本号路径）。
 
-### 2. 注册到 Antigravity
+#### 2. 注册到 Antigravity
 
 编辑 `%USERPROFILE%\.gemini\config\mcp_config.json`，在 `mcpServers` 中添加（请将 `<repo-dir>` 替换为你的实际克隆目录，`python` 建议填写绝对路径）：
 
@@ -48,7 +71,7 @@ python -m pip install -r requirements.txt
 }
 ```
 
-### 3. 注册到 Codex 桌面端 / CLI
+#### 3. 注册到 Codex 桌面端 / CLI
 
 ```bash
 codex mcp add codex-collab -- python <repo-dir>/server.py --role codex
@@ -56,7 +79,7 @@ codex mcp add codex-collab -- python <repo-dir>/server.py --role codex
 
 注册后可用 `codex mcp get codex-collab` 确认状态为 `enabled`。
 
-### 4. 可选：启用极简口令模板
+#### 4. 可选：启用极简口令模板
 
 - **Antigravity**：将 [examples/antigravity-skill.md](examples/antigravity-skill.md) 复制为 `%USERPROFILE%\.gemini\config\skills\codex-collab\SKILL.md`。
 - **Codex**：将 [examples/codex-agents-snippet.md](examples/codex-agents-snippet.md) 追加到 `%USERPROFILE%\.codex\AGENTS.md` 末尾。
