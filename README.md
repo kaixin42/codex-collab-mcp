@@ -56,9 +56,10 @@ Antigravity（Gemini）与本地 Codex 桌面端/CLI 的**双向对称本地 MCP
 4. 注册到 Codex：定位本机 codex 可执行文件（Windows 微软商店版若不在 PATH，可通过 PowerShell `(Get-AppxPackage OpenAI.Codex | Select-Object -First 1).InstallLocation` 或注册表 AppModel Packages 查找并拼接 app\resources\codex.exe），若已有同名配置先确认后执行：
    `codex mcp add codex-collab -- <python-exe> <repo-dir>/server.py --role codex`
    并用 `codex mcp get codex-collab` 确认状态为 enabled。
-5. 配置极简口令：
+5. 配置极简口令与分档模型模板：
    - 将 <repo-dir>/examples/antigravity-skill.md 复制为 %USERPROFILE%\.gemini\config\skills\codex-collab\SKILL.md。
    - 检查 %USERPROFILE%\.codex\AGENTS.md，保留原有全部内容，仅在未包含 `## 与 Antigravity 协作` 时将 <repo-dir>/examples/codex-agents-snippet.md 追加到文件末尾。
+   - 可选：若 <repo-dir>/config.json 不存在，可将 <repo-dir>/config.example.json 复制为 <repo-dir>/config.json 后按本机模型调整（已有则保留不覆盖）。
 6. 跑测试并汇报：运行 `<python-exe> <repo-dir>/tests/test_server.py`，确认全部通过（ALL TESTS PASSED）后向我汇报安装路径与验证结果，并提醒我刷新 Antigravity MCP 列表、重启或新开 Codex 会话使其生效。
 ```
 
@@ -131,15 +132,64 @@ codex mcp add codex-collab -- python <repo-dir>/server.py --role codex
 
 ## 模型与思考强度分档配置
 
-`codex-collab-mcp` 按**“评审/出方案高思考，干活执行适中/编排”**自动选档，且支持热加载（修改后下次调用立即生效，无需重启 Antigravity 或 Codex）：
+`codex-collab-mcp` 按**“评审/出方案用高思考，干活执行按需降档”**自动选档，且支持**热加载**（修改后下次调用立即生效，无需重启 Antigravity 或 Codex）：
 
-- **自动选档规则**：
-  - **`review` 档（高思考）**：`codex_review`、`agy_review`、`codex_exec(..., sandbox="read-only")`、`agy_exec(..., mode="plan")`（即 `交叉审核`、盲审、讨论方案默认走该档）。
-  - **`work` 档（干活执行）**：`codex_exec` 写代码、`agy_exec(..., mode="auto")`（即 `让 Codex 做`、`让 Gemini 做` 明确派活时走该档）。
-- **配置方式（二选一，均热生效）**：
-  1. **直接编辑文件**：复制 [config.example.json](config.example.json) 为 `<repo-dir>/config.json`（已被 `.gitignore` 忽略）并按需修改各端 `review` / `work` 的 `model` 与 `effort`。
-  2. **口头让 AI 改**：在任一窗口直接说“查看模型配置”或“把 Codex 审核默认改为 xxx / 把 Gemini 干活模型改为 xxx”，AI 会自动调用 `collab_get_config` / `collab_set_config`。
-- **生效优先级**：**单次口头指定（`model` / `effort`） > `config.json` 对应档位 > 内置默认值**。
+### 1. 自动选档规则
+
+| 档位 | 适用场景 | 对应口令与工具 |
+| :--- | :--- | :--- |
+| **`review`（高思考档）** | 代码审查、交叉盲审、出方案/分析问题 | `交叉审核`、`让 Codex 审`、`问下 Codex`、`让 Gemini 审`、`问下 Gemini`；以及 `codex_review`、`agy_review`、`codex_exec(..., sandbox="read-only")`、`agy_exec(..., mode="plan")` |
+| **`work`（干活执行档）** | 派活写代码、改文件、跑测试 | `让 Codex 做`、`让 Gemini 做`；以及 `codex_exec`（非 `read-only`）、`agy_exec(..., mode="auto")` |
+
+### 2. 配置文件示例（`config.json`）
+
+将仓库内的 [config.example.json](config.example.json) 复制为 `<repo-dir>/config.json`（已被 `.gitignore` 忽略，不会误提交个人偏好）即可按端、按档自定义：
+
+```json
+{
+  "codex": {
+    "review": {
+      "model": "",
+      "effort": "max"
+    },
+    "work": {
+      "model": "",
+      "effort": "high"
+    }
+  },
+  "agy": {
+    "review": {
+      "model": "gemini-4-neon-xhigh",
+      "effort": ""
+    },
+    "work": {
+      "model": "gemini-4-neon-high",
+      "effort": ""
+    }
+  }
+}
+```
+
+#### 参数说明与避坑提示
+- **`codex`**：
+  - `model`：留空 `""` 时走 Codex CLI 内置默认模型；可按需指定你账号可用的模型（如 `gpt-6.3-astra`、`gpt-5.4` 等），将通过 `-m` 透传。
+  - `effort`：支持 `low`、`medium`、`high`、`max`（通过 `-c model_reasoning_effort=...` 透传）。
+- **`agy`**：
+  - 可在终端运行 `agy models` 查看当前账号全部可用模型 ID。
+  - **重要避坑**：带思考等级后缀的模型 ID（如 `gemini-4-neon-xhigh`、`gemini-4-neon-high`）以及编排模型（如 `gemini-pro-orchestrator-neon`）已经内置思考策略，**`effort` 必须留空 `""`**；如果同时传 `--effort`，`agy` CLI 会报错 `--effort is not supported`。只有选择不带后缀的模型 ID 时才需要填写 `effort`。
+
+### 3. 三种控制方式与优先级
+
+优先级：**单次口头指定 > `config.json` 对应档位 > 内置默认值**。
+
+- **口头查看 / 热改配置**（自动调用 `collab_get_config` / `collab_set_config`，立刻生效）：
+  - `查看模型配置`
+  - `把 Codex 审核思考强度设为 max`
+  - `把 Gemini 干活模型改为 gemini-4-neon-high`
+- **直接编辑文件**：修改 `<repo-dir>/config.json` 保存即可，下一次调用自动读取。
+- **单次临时覆盖**（不改全局配置）：
+  - `用 max 交叉审核当前改动`
+  - `让 Codex 用 gpt-6.3-astra、medium 思考做：...`
 
 ---
 
