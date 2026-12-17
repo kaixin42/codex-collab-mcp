@@ -250,10 +250,20 @@ def test_agy_exec_smoke() -> None:
         mode="plan",
         timeout_seconds=90,
     )
-    assert res["ok"] is True, f"agy_exec failed: {res}"
-    assert "OK" in res["reply"], f"Unexpected agy reply: {res}"
+    assert res["ok"] is True, f"agy_exec (plan) failed: {res}"
+    assert "OK" in res["reply"], f"Unexpected agy reply (plan): {res}"
+
+    res_auto = server.run_agy_exec(
+        prompt="Do not modify any files or run any commands. Reply with exactly: OK",
+        cwd=str(PROJECT_DIR),
+        mode="auto",
+        sandbox=True,
+        timeout_seconds=90,
+    )
+    assert res_auto["ok"] is True, f"agy_exec (auto+sandbox) failed: {res_auto}"
+    assert "OK" in res_auto["reply"], f"Unexpected agy reply (auto+sandbox): {res_auto}"
     print(
-        f"[PASS] agy_exec_smoke (conversation_id={res['conversation_id']}, reply={res['reply']!r})"
+        f"[PASS] agy_exec_smoke (plan_cid={res['conversation_id']}, auto_cid={res_auto['conversation_id']})"
     )
 
 

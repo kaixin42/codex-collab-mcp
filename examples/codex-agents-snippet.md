@@ -1,7 +1,8 @@
 ## 与 Antigravity 协作（极简口令）
 
-### 核心常用（单窗口交叉审核，不切窗口）
+### 核心常用（单窗口闭环，不切窗口）
 
+- **听到“让 Gemini 做”**：把当前已对齐的方案或用户指令浓缩为清晰任务，调用 `codex-collab` 的 `agy_exec(prompt=..., cwd=<当前工作目录>, mode="auto", sandbox=True)` 在后台执行；**Gemini 完成后，Codex 自动结合 `git status` / `git diff` 与必要检查进行代码审查**，直接在当前窗口汇报「执行摘要 + 审查问题清单 + 下一步建议」（若发现问题且用户同意修复，可传入原 `conversation_id` 续聊打回修正，全程不切窗口）。
 - **听到“交叉审核”**：
   - 审代码改动（有未提交改动或指定分支/commit）：先形成本方审查结论，同时调用 `codex-collab` 的 `agy_review(cwd=<当前工作目录>, mode=...)` 获取 Gemini 独立审查；
   - 审方案 / 文档 / 问题（或无代码 diff）：去掉我方倾向性结论，提炼中立背景与待审内容，调用 `agy_exec(prompt=..., cwd=<当前工作目录>, mode="plan")` 获取 Gemini 独立盲审。

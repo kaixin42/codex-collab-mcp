@@ -908,6 +908,8 @@ def run_agy_exec(
     mode: str = "plan",
     model: str = "",
     effort: str = "",
+    sandbox: bool = True,
+    bypass_permissions: bool = False,
     timeout_seconds: int = 300,
 ) -> dict[str, Any]:
     work_dir = Path(cwd)
@@ -935,6 +937,10 @@ def run_agy_exec(
         norm_mode,
         "--disable-slash-commands",
     ]
+    if bypass_permissions:
+        cmd.append("--dangerously-skip-permissions")
+    elif sandbox and norm_mode != "plan":
+        cmd.append("--sandbox")
     cid = conversation_id.strip()
     if cid:
         cmd.extend(["--conversation", cid])
@@ -1461,9 +1467,11 @@ def build_server(role: str = "all") -> FastMCP:
             mode: str = "plan",
             model: str = "",
             effort: str = "",
+            sandbox: bool = True,
+            bypass_permissions: bool = False,
             timeout_seconds: int = 300,
         ) -> dict[str, Any]:
-            """无头调用本地 Antigravity CLI (`agy`) 执行只读审查或独立讨论（默认 plan 只读，支持 conversation_id 续聊，不操作桌面窗口）。"""
+            """无头调用本地 Antigravity CLI (`agy`) 执行任务或只读讨论（mode="plan" 只读，"auto" 配合 sandbox=True 可自动改文件与跑测试；支持 conversation_id 续聊，不操作桌面窗口）。"""
             return run_agy_exec(
                 prompt=prompt,
                 cwd=cwd,
@@ -1471,6 +1479,8 @@ def build_server(role: str = "all") -> FastMCP:
                 mode=mode,
                 model=model,
                 effort=effort,
+                sandbox=sandbox,
+                bypass_permissions=bypass_permissions,
                 timeout_seconds=timeout_seconds,
             )
 

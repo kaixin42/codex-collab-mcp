@@ -4,16 +4,17 @@ Antigravity（Gemini）与本地 Codex 桌面端/CLI 的**双向对称本地 MCP
 
 > **单窗口收口原则**：谁在场，谁收口；被叫的一方只作为无头（headless）CLI 在后台提供执行或独立审查，严禁操作对方桌面窗口，最终只看你当前所在窗口的唯一一份结论。
 
-## 核心用法（日常只需记住 2 句话）
+## 核心用法（双向对称，日常只需记住这几句）
 
 | 在哪里说 | 你只需要说 | 自动发生什么 |
 | :--- | :--- | :--- |
-| **Antigravity** | **`让 Codex 做`** | 后台派单给 Codex 执行 → 完成后 **Antigravity 自动结合 `git diff` 审查并汇报**（有问题可直接沿原会话打回续修） |
+| **Antigravity** | **`让 Codex 做`** | 后台派单给 Codex 执行 → 完成后 **Antigravity 自动结合 `git diff` 审查并汇报**（有问题可直接沿 `session_id` 打回续修） |
+| **Codex 桌面端** | **`让 Gemini 做`** | 后台派单给 Gemini（`agy_exec --mode auto --sandbox`）执行 → 完成后 **Codex 自动结合 `git diff` 审查并汇报**（有问题可直接沿 `conversation_id` 打回续修） |
 | **任意一端** | **`交叉审核`** | 自动按对象分流（代码改动 → `*_review`；方案/文档/问题 → 去偏见只读 `*_exec`）做双模型盲审，严禁 Computer Use，只在当前主窗口合并输出：**① 双方共识 ② 关键分歧 ③ 综合建议与待拍板项** |
 
 ## 到底怎么用（2 个典型场景）
 
-1. **日常单窗口开发闭环（推荐）**：在 **Antigravity** 里讨论确定方案 → 直接说 **`让 Codex 做`** → Codex 在后台写完代码后，Antigravity 自动核查 `git status` / `git diff` 并给出审查结果；有问题继续让它按原 `session_id` 改，全程只盯 Antigravity 一个窗口。
+1. **日常单窗口开发闭环（双向对称，推荐）**：在 **Antigravity** 说 **`让 Codex 做`**，或在 **Codex** 说 **`让 Gemini 做`** → 被叫方在后台写完代码并跑验证，当前主窗口自动核查 `git status` / `git diff` 并给出审查结果；有问题继续沿原会话打回续修，全程只盯你当前这一个窗口。
 2. **随时随地双模型把关**：不管你在 **Antigravity** 还是 **Codex** 窗口干活，随时在当前窗口说 **`交叉审核`**（也可以带对象，如 `交叉审核当前改动`、`交叉审核这个方案`）→ 对方在后台无头只读盲审 → **你永远只看当前窗口这一份合并报告**，不会两边各出一份结论。
 
 ### 可选：精细指定与双窗口手动协同口令（低频）
@@ -122,7 +123,7 @@ codex mcp add codex-collab -- python <repo-dir>/server.py --role codex
 
 ### 3. Codex 侧专属工具（`--role codex`）
 - `agy_list_sessions` / `agy_read_session`：直读 Antigravity 的最新或指定对话摘要与正文
-- `agy_exec`：后台无头调用本地 Antigravity CLI (`agy`) 执行只读讨论或独立分析（默认 `--mode plan`，支持 `conversation_id` 续聊，不操作桌面窗口）
+- `agy_exec`：后台无头调用本地 Antigravity CLI (`agy`) 执行修改任务或只读讨论（`mode="plan"` 只读，`"auto"` 配合 `sandbox=True` 可自动改文件与跑测试；支持 `conversation_id` 续聊，不操作桌面窗口）
 - `agy_review`：采集当前仓库变更（`uncommitted` / `base` / `commit`）并无头调用 `agy` 执行只读盲审，不操作桌面窗口
 
 ---
