@@ -30,3 +30,9 @@ description: >-
   先调用 `codex_list_sessions(limit=3)` 获取最近活跃会话 ID，将精简后的方案或指令通过 `codex_queue(thread=<id>, message=..., cwd=<cwd>)` 投递进 Codex 桌面端。
 - **“交接” / “写白板”**：
   将当前对齐的方案浓缩为结构化交接单（目标、涉及文件、关键约束、验收命令），调用 `collab_post(body=..., title=..., kind="spec", repo_path=<cwd>)`（省略 `channel`），简短告知用户“已交接，去 Codex 说‘接手’即可”。
+
+## 模型与思考强度分档（热生效）
+
+- **默认自动选档**：`交叉审核` / `让 Codex 审` / `问下 Codex`（`read-only`）自动走 `review` 高思考档；`让 Codex 做`（写代码干活）自动走 `work` 执行档（可通过 `config.json` 或 `collab_set_config` 随时调整）。
+- **单次口头覆盖**：用户明确指定模型或思考强度（如“用 high 审”、“用 gpt-6.3-astra”）时，直接透传给 `model` / `reasoning_effort`。
+- **查看 / 修改配置**：用户说“查看/修改模型配置”时，调用共享工具 `collab_get_config()` / `collab_set_config(backend, profile, model, effort)`（立即热生效，无需重启）。

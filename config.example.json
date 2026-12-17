@@ -1,0 +1,22 @@
+{
+  "codex": {
+    "review": {
+      "model": "",
+      "effort": "high"
+    },
+    "work": {
+      "model": "",
+      "effort": "medium"
+    }
+  },
+  "agy": {
+    "review": {
+      "model": "gemini-4-neon-high",
+      "effort": ""
+    },
+    "work": {
+      "model": "gemini-pro-orchestrator-neon",
+      "effort": ""
+    }
+  }
+}

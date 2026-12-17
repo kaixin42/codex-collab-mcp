@@ -8,6 +8,7 @@
   - 审方案 / 文档 / 问题（或无代码 diff）：去掉我方倾向性结论，提炼中立背景与待审内容，调用 `agy_exec(prompt=..., cwd=<当前工作目录>, mode="plan")` 获取 Gemini 独立盲审。
 - **听到“让 Gemini 审” / “问下 Gemini”**：分别显式调用 `agy_review(cwd=<当前工作目录>, mode="uncommitted")` 或 `agy_exec(prompt=..., cwd=<当前工作目录>, mode="plan")`。
 - **硬约束与单窗口收口**：一律通过 `agy_review` / `agy_exec` 无头 CLI 执行，**严禁使用 `computer-use` 点击或操作 Antigravity 桌面窗口**；拿到结果后必须在当前 Codex 会话内按「① 双方共识 ② 关键分歧 ③ 综合建议与待拍板项」唯一收口输出，保证当前窗口为唯一结论入口。
+- **模型分档与热配置**：默认审核/讨论（`agy_review` 或 `mode="plan"`）自动走 `review` 高思考档；`让 Gemini 做`（`mode="auto"`）自动走 `work` 执行档（如 Orchestrator）。用户单次指定模型或强度时直接透传 `model` / `effort` 覆盖；需要查看或永久调整默认档位时调用 `collab_get_config` / `collab_set_config`（立即热生效）。
 
 ### 可选低频（仅在需要跨窗口手动接力时使用）
 

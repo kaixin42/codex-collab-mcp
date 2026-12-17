@@ -57,6 +57,97 @@ def _codex_sessions_dir() -> Path:
     return Path(env_dir) if env_dir else CODEX_SESSIONS_DIR
 
 
+DEFAULT_MODEL_CONFIG: dict[str, dict[str, dict[str, str]]] = {
+    "codex": {
+        "review": {"model": "", "effort": "high"},
+        "work": {"model": "", "effort": "medium"},
+    },
+    "agy": {
+        "review": {"model": "", "effort": ""},
+        "work": {"model": "", "effort": ""},
+    },
+}
+
+
+def _config_path() -> Path:
+    env_cfg = os.environ.get("AI_COLLAB_CONFIG", "").strip()
+    return Path(env_cfg) if env_cfg else (BASE_DIR / "config.json")
+
+
+def load_model_config() -> dict[str, dict[str, dict[str, str]]]:
+    """Load model & reasoning effort config, merged on top of built-in defaults."""
+    cfg: dict[str, dict[str, dict[str, str]]] = {
+        backend: {prof: dict(vals) for prof, vals in profiles.items()}
+        for backend, profiles in DEFAULT_MODEL_CONFIG.items()
+    }
+    path = _config_path()
+    if path.is_file():
+        try:
+            raw = json.loads(path.read_text(encoding="utf-8"))
+            if isinstance(raw, dict):
+                for backend in ("codex", "agy"):
+                    b_val = raw.get(backend)
+                    if not isinstance(b_val, dict):
+                        continue
+                    for prof in ("review", "work"):
+                        p_val = b_val.get(prof)
+                        if not isinstance(p_val, dict):
+                            continue
+                        if isinstance(p_val.get("model"), str):
+                            cfg[backend][prof]["model"] = p_val["model"].strip()
+                        if isinstance(p_val.get("effort"), str):
+                            cfg[backend][prof]["effort"] = p_val["effort"].strip()
+        except Exception:
+            pass
+    return cfg
+
+
+def save_model_config(
+    backend: str,
+    profile: str,
+    model: str | None = None,
+    effort: str | None = None,
+) -> dict[str, Any]:
+    """Persist updated model/effort settings for a backend profile (hot-reloaded)."""
+    b = (backend or "").strip().lower()
+    p = (profile or "").strip().lower()
+    if b not in ("codex", "agy"):
+        return {"ok": False, "error": f"无效的 backend：{backend!r}（仅支持 'codex' 或 'agy'）"}
+    if p not in ("review", "work"):
+        return {"ok": False, "error": f"无效的 profile：{profile!r}（仅支持 'review' 或 'work'）"}
+
+    cfg = load_model_config()
+    if model is not None:
+        cfg[b][p]["model"] = model.strip()
+    if effort is not None:
+        cfg[b][p]["effort"] = effort.strip()
+
+    cfg_path = _config_path()
+    _atomic_write_json(cfg_path, cfg)
+    return {
+        "ok": True,
+        "config_path": str(cfg_path),
+        "updated": {b: {p: cfg[b][p]}},
+        "config": cfg,
+    }
+
+
+def _resolve_model_profile(
+    backend: str,
+    profile: str,
+    model: str,
+    effort: str,
+) -> tuple[str, str, str]:
+    """Resolve (effective_profile, effective_model, effective_effort)."""
+    norm_profile = (profile or "").strip().lower()
+    if norm_profile not in ("review", "work"):
+        norm_profile = "review"
+    entry = load_model_config().get(backend, {}).get(norm_profile, {})
+    eff_model = (model or "").strip() or str(entry.get("model", "")).strip()
+    eff_effort = (effort or "").strip() or str(entry.get("effort", "")).strip()
+    return norm_profile, eff_model, eff_effort
+
+
 def _utf8_env() -> dict[str, str]:
     env = os.environ.copy()
     env["PYTHONIOENCODING"] = "utf-8"
@@ -596,8 +687,9 @@ def run_codex_exec(
     prompt: str,
     cwd: str,
     session_id: str = "",
-    reasoning_effort: str = "low",
+    reasoning_effort: str = "",
     model: str = "",
+    profile: str = "",
     sandbox: str = "workspace-write",
     bypass_sandbox: bool = False,
     ephemeral: bool = False,
@@ -608,7 +700,13 @@ def run_codex_exec(
         return {"ok": False, "error": f"工作目录不存在：{cwd}"}
 
     codex_exe = find_codex_exe()
-    effort = reasoning_effort.strip() or "low"
+    inferred_profile = (
+        profile.strip().lower()
+        or ("review" if sandbox.strip().lower() == "read-only" else "work")
+    )
+    eff_profile, eff_model, eff_effort = _resolve_model_profile(
+        "codex", inferred_profile, model, reasoning_effort
+    )
 
     fd, out_name = tempfile.mkstemp(prefix="codex_out_", suffix=".txt")
     os.close(fd)
@@ -622,18 +720,18 @@ def run_codex_exec(
                 "exec",
                 "--ignore-user-config",
                 "--skip-git-repo-check",
-                "-c",
-                f'model_reasoning_effort="{effort}"',
                 "-C",
                 str(work_dir),
                 "-o",
                 str(out_path),
                 "--json",
             ]
+            if eff_effort:
+                cmd.extend(["-c", f'model_reasoning_effort="{eff_effort}"'])
             if ephemeral:
                 cmd.append("--ephemeral")
-            if model.strip():
-                cmd.extend(["-m", model.strip()])
+            if eff_model:
+                cmd.extend(["-m", eff_model])
             if bypass_sandbox:
                 cmd.append("--dangerously-bypass-approvals-and-sandbox")
             else:
@@ -646,16 +744,16 @@ def run_codex_exec(
                 "resume",
                 "--ignore-user-config",
                 "--skip-git-repo-check",
-                "-c",
-                f'model_reasoning_effort="{effort}"',
                 "-o",
                 str(out_path),
                 "--json",
             ]
+            if eff_effort:
+                cmd.extend(["-c", f'model_reasoning_effort="{eff_effort}"'])
             if ephemeral:
                 cmd.append("--ephemeral")
-            if model.strip():
-                cmd.extend(["-m", model.strip()])
+            if eff_model:
+                cmd.extend(["-m", eff_model])
             if bypass_sandbox:
                 cmd.append("--dangerously-bypass-approvals-and-sandbox")
             cmd.extend([sid, "-"])
@@ -683,6 +781,9 @@ def run_codex_exec(
         return {
             "ok": proc.returncode == 0,
             "session_id": parsed_sid or sid,
+            "profile": eff_profile,
+            "model": eff_model,
+            "effort": eff_effort,
             "exit_code": proc.returncode,
             "reply": reply,
             "stderr_tail": stderr_tail,
@@ -699,7 +800,9 @@ def run_codex_review(
     base: str = "",
     commit: str = "",
     prompt: str = "",
-    reasoning_effort: str = "low",
+    model: str = "",
+    reasoning_effort: str = "",
+    profile: str = "review",
     timeout_seconds: int = 300,
 ) -> dict[str, Any]:
     work_dir = Path(cwd)
@@ -707,7 +810,9 @@ def run_codex_review(
         return {"ok": False, "error": f"工作目录不存在：{cwd}"}
 
     codex_exe = find_codex_exe()
-    effort = reasoning_effort.strip() or "low"
+    eff_profile, eff_model, eff_effort = _resolve_model_profile(
+        "codex", profile or "review", model, reasoning_effort
+    )
     fd, out_name = tempfile.mkstemp(prefix="codex_rev_", suffix=".txt")
     os.close(fd)
     out_path = Path(out_name)
@@ -719,12 +824,14 @@ def run_codex_review(
             "review",
             "--ignore-user-config",
             "--skip-git-repo-check",
-            "-c",
-            f'model_reasoning_effort="{effort}"',
             "-o",
             str(out_path),
             "--json",
         ]
+        if eff_effort:
+            cmd.extend(["-c", f'model_reasoning_effort="{eff_effort}"'])
+        if eff_model:
+            cmd.extend(["-m", eff_model])
         norm_mode = (mode or "uncommitted").strip().lower()
         if norm_mode == "base":
             if not base.strip():
@@ -764,6 +871,9 @@ def run_codex_review(
         return {
             "ok": proc.returncode == 0,
             "session_id": parsed_sid,
+            "profile": eff_profile,
+            "model": eff_model,
+            "effort": eff_effort,
             "exit_code": proc.returncode,
             "reply": reply,
             "stderr_tail": stderr_tail,
@@ -908,6 +1018,7 @@ def run_agy_exec(
     mode: str = "plan",
     model: str = "",
     effort: str = "",
+    profile: str = "",
     sandbox: bool = True,
     bypass_permissions: bool = False,
     timeout_seconds: int = 300,
@@ -928,6 +1039,13 @@ def run_agy_exec(
     if norm_mode not in ("plan", "accept-edits", "auto"):
         norm_mode = "plan"
 
+    inferred_profile = (
+        profile.strip().lower() or ("review" if norm_mode == "plan" else "work")
+    )
+    eff_profile, eff_model, eff_effort = _resolve_model_profile(
+        "agy", inferred_profile, model, effort
+    )
+
     cmd = [
         str(agy_exe),
         f"--print={clean_prompt}",
@@ -944,10 +1062,10 @@ def run_agy_exec(
     cid = conversation_id.strip()
     if cid:
         cmd.extend(["--conversation", cid])
-    if model.strip():
-        cmd.extend(["--model", model.strip()])
-    if effort.strip():
-        cmd.extend(["--effort", effort.strip()])
+    if eff_model:
+        cmd.extend(["--model", eff_model])
+    if eff_effort:
+        cmd.extend(["--effort", eff_effort])
 
     try:
         proc = subprocess.run(
@@ -966,6 +1084,9 @@ def run_agy_exec(
         return {
             "ok": proc.returncode == 0,
             "conversation_id": parsed_cid or cid,
+            "profile": eff_profile,
+            "model": eff_model,
+            "effort": eff_effort,
             "exit_code": proc.returncode,
             "reply": reply,
             "stderr_tail": stderr_tail,
@@ -1080,6 +1201,7 @@ def run_agy_review(
     prompt: str = "",
     model: str = "",
     effort: str = "",
+    profile: str = "review",
     timeout_seconds: int = 300,
 ) -> dict[str, Any]:
     work_dir = Path(cwd)
@@ -1111,6 +1233,7 @@ def run_agy_review(
         mode="plan",
         model=model,
         effort=effort,
+        profile=profile or "review",
         timeout_seconds=timeout_seconds,
     )
 
@@ -1350,6 +1473,28 @@ def build_server(role: str = "all") -> FastMCP:
         """清理白板：指定 item_id 删除单条，否则清空指定 channel（'*' 清空全部）。"""
         return board_clear(channel=channel, item_id=item_id)
 
+    @server.tool()
+    def collab_get_config() -> dict[str, Any]:
+        """查看当前生效的模型与思考强度分档配置（codex/agy 各自的 review 与 work 档位）。"""
+        return {
+            "ok": True,
+            "config_path": str(_config_path()),
+            "exists": _config_path().is_file(),
+            "config": load_model_config(),
+        }
+
+    @server.tool()
+    def collab_set_config(
+        backend: str,
+        profile: str,
+        model: str | None = None,
+        effort: str | None = None,
+    ) -> dict[str, Any]:
+        """热更新分档模型配置（backend: 'codex'|'agy'，profile: 'review'|'work'；传 '' 清空回退默认，传 None 保持原值；立即生效无需重启）。"""
+        return save_model_config(
+            backend=backend, profile=profile, model=model, effort=effort
+        )
+
     # Antigravity -> Codex tools (never expose to codex to avoid recursion)
     if norm_role in ("antigravity", "all"):
 
@@ -1380,20 +1525,22 @@ def build_server(role: str = "all") -> FastMCP:
             prompt: str,
             cwd: str,
             session_id: str = "",
-            reasoning_effort: str = "low",
+            reasoning_effort: str = "",
             model: str = "",
+            profile: str = "",
             sandbox: str = "workspace-write",
             bypass_sandbox: bool = False,
             ephemeral: bool = False,
             timeout_seconds: int = 300,
         ) -> dict[str, Any]:
-            """调用本地 Codex 执行任务或讨论（传 session_id 可续聊；默认持久化可在 Codex 桌面端看到）。"""
+            """调用本地 Codex 执行任务或讨论（未指定 model/effort 时按 profile 自动取配置：read-only 默认 review 高思考，写代码默认 work 执行档；传 session_id 可续聊）。"""
             return run_codex_exec(
                 prompt=prompt,
                 cwd=cwd,
                 session_id=session_id,
                 reasoning_effort=reasoning_effort,
                 model=model,
+                profile=profile,
                 sandbox=sandbox,
                 bypass_sandbox=bypass_sandbox,
                 ephemeral=ephemeral,
@@ -1407,17 +1554,21 @@ def build_server(role: str = "all") -> FastMCP:
             base: str = "",
             commit: str = "",
             prompt: str = "",
-            reasoning_effort: str = "low",
+            model: str = "",
+            reasoning_effort: str = "",
+            profile: str = "review",
             timeout_seconds: int = 300,
         ) -> dict[str, Any]:
-            """调用 `codex exec review` 对仓库变更进行代码审查（uncommitted / base / commit）。"""
+            """调用 `codex exec review` 对仓库变更进行代码审查（默认使用 review 档高思考模型，支持单次传 model/reasoning_effort 覆盖）。"""
             return run_codex_review(
                 cwd=cwd,
                 mode=mode,
                 base=base,
                 commit=commit,
                 prompt=prompt,
+                model=model,
                 reasoning_effort=reasoning_effort,
+                profile=profile,
                 timeout_seconds=timeout_seconds,
             )
 
@@ -1467,11 +1618,12 @@ def build_server(role: str = "all") -> FastMCP:
             mode: str = "plan",
             model: str = "",
             effort: str = "",
+            profile: str = "",
             sandbox: bool = True,
             bypass_permissions: bool = False,
             timeout_seconds: int = 300,
         ) -> dict[str, Any]:
-            """无头调用本地 Antigravity CLI (`agy`) 执行任务或只读讨论（mode="plan" 只读，"auto" 配合 sandbox=True 可自动改文件与跑测试；支持 conversation_id 续聊，不操作桌面窗口）。"""
+            """无头调用本地 Antigravity CLI (`agy`) 执行任务或只读讨论（未指定 model/effort 时按 profile 自动取配置：plan 默认 review 档，auto 默认 work 档；支持 conversation_id 续聊）。"""
             return run_agy_exec(
                 prompt=prompt,
                 cwd=cwd,
@@ -1479,6 +1631,7 @@ def build_server(role: str = "all") -> FastMCP:
                 mode=mode,
                 model=model,
                 effort=effort,
+                profile=profile,
                 sandbox=sandbox,
                 bypass_permissions=bypass_permissions,
                 timeout_seconds=timeout_seconds,
@@ -1493,9 +1646,10 @@ def build_server(role: str = "all") -> FastMCP:
             prompt: str = "",
             model: str = "",
             effort: str = "",
+            profile: str = "review",
             timeout_seconds: int = 300,
         ) -> dict[str, Any]:
-            """无头调用本地 Antigravity CLI (`agy`) 对仓库变更进行只读代码审查（uncommitted / base / commit），不操作桌面窗口。"""
+            """无头调用本地 Antigravity CLI (`agy`) 对仓库变更进行只读代码审查（默认使用 review 档高思考模型，支持单次传 model/effort 覆盖）。"""
             return run_agy_review(
                 cwd=cwd,
                 mode=mode,
@@ -1504,6 +1658,7 @@ def build_server(role: str = "all") -> FastMCP:
                 prompt=prompt,
                 model=model,
                 effort=effort,
+                profile=profile,
                 timeout_seconds=timeout_seconds,
             )
 

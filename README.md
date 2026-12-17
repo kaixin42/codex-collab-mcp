@@ -110,21 +110,36 @@ codex mcp add codex-collab -- python <repo-dir>/server.py --role codex
 
 ## 工具清单
 
-### 1. 共享白板（双端共用）
+### 1. 共享白板与配置（双端共用）
 - `collab_post`：发布结构化交接单、方案、审查意见或讨论观点（`spec` / `handoff` / `review` / `opinion` / `result` / `note`）；省略 `channel` 时自动按 `repo_path` 项目名归类
 - `collab_read`：读取最新白板条目；默认优先按 `repo_path` 匹配当前项目，未传或未命中时自动回退返回全局最新条目
 - `collab_list_channels` / `collab_clear`：查看与清理频道
+- `collab_get_config` / `collab_set_config`：查看或热更新双端在 `review`（审核/方案）与 `work`（干活执行）档位下的模型与思考强度（修改后立即生效，无需重启客户端）
 
 ### 2. Antigravity 侧专属工具（`--role antigravity`）
 - `codex_list_sessions` / `codex_read_session`：直读 Codex 桌面端与 CLI 的最新或指定会话（自动过滤系统提示词与工具调用噪音）
-- `codex_exec`：后台派单给 Codex 执行或讨论（支持 `session_id` 续聊，默认持久化，Codex 桌面端可直接看到）
-- `codex_review`：调用 `codex exec review` 审查未提交改动、分支 diff 或指定 commit
+- `codex_exec`：后台派单给 Codex 执行或讨论（支持 `session_id` 续聊与 `profile` 自动分档；`read-only` 默认 `review` 高思考，写代码默认 `work` 档）
+- `codex_review`：调用 `codex exec review` 审查未提交改动、分支 diff 或指定 commit（默认 `review` 高思考档，支持单次 `model` / `reasoning_effort` 覆盖）
 - `codex_queue`：直接向 Codex 桌面端某个已有会话投递一条消息
 
 ### 3. Codex 侧专属工具（`--role codex`）
 - `agy_list_sessions` / `agy_read_session`：直读 Antigravity 的最新或指定对话摘要与正文
-- `agy_exec`：后台无头调用本地 Antigravity CLI (`agy`) 执行修改任务或只读讨论（`mode="plan"` 只读，`"auto"` 配合 `sandbox=True` 可自动改文件与跑测试；支持 `conversation_id` 续聊，不操作桌面窗口）
-- `agy_review`：采集当前仓库变更（`uncommitted` / `base` / `commit`）并无头调用 `agy` 执行只读盲审，不操作桌面窗口
+- `agy_exec`：后台无头调用本地 Antigravity CLI (`agy`) 执行修改任务或只读讨论（`mode="plan"` 默认 `review` 档，`"auto"` 配合 `sandbox=True` 默认 `work` 档；支持 `conversation_id` 续聊，不操作桌面窗口）
+- `agy_review`：采集当前仓库变更（`uncommitted` / `base` / `commit`）并无头调用 `agy` 执行只读盲审（默认 `review` 档，支持单次 `model` / `effort` 覆盖）
+
+---
+
+## 模型与思考强度分档配置
+
+`codex-collab-mcp` 按**“评审/出方案高思考，干活执行适中/编排”**自动选档，且支持热加载（修改后下次调用立即生效，无需重启 Antigravity 或 Codex）：
+
+- **自动选档规则**：
+  - **`review` 档（高思考）**：`codex_review`、`agy_review`、`codex_exec(..., sandbox="read-only")`、`agy_exec(..., mode="plan")`（即 `交叉审核`、盲审、讨论方案默认走该档）。
+  - **`work` 档（干活执行）**：`codex_exec` 写代码、`agy_exec(..., mode="auto")`（即 `让 Codex 做`、`让 Gemini 做` 明确派活时走该档）。
+- **配置方式（二选一，均热生效）**：
+  1. **直接编辑文件**：复制 [config.example.json](config.example.json) 为 `<repo-dir>/config.json`（已被 `.gitignore` 忽略）并按需修改各端 `review` / `work` 的 `model` 与 `effort`。
+  2. **口头让 AI 改**：在任一窗口直接说“查看模型配置”或“把 Codex 审核默认改为 xxx / 把 Gemini 干活模型改为 xxx”，AI 会自动调用 `collab_get_config` / `collab_set_config`。
+- **生效优先级**：**单次口头指定（`model` / `effort`） > `config.json` 对应档位 > 内置默认值**。
 
 ---
 
@@ -134,6 +149,7 @@ codex mcp add codex-collab -- python <repo-dir>/server.py --role codex
 | :--- | :--- | :--- |
 | `CODEX_EXE` | 手动指定 `codex.exe` 可执行文件路径 | 自动从注册表 / Appx / WindowsApps 动态定位 |
 | `AGY_EXE` | 手动指定 `agy.exe` 可执行文件路径 | 自动从 `PATH` / `%LOCALAPPDATA%\agy\bin\agy.exe` 定位 |
+| `AI_COLLAB_CONFIG` | 分档模型配置文件 `config.json` 路径覆盖 | `<repo-dir>/config.json`（已在 `.gitignore` 中忽略） |
 | `AI_COLLAB_DATA_DIR` | 共享白板 `board.json` 存储目录 | `<repo-dir>/data`（已在 `.gitignore` 中忽略） |
 | `CODEX_SESSIONS_DIR` | Codex 会话目录覆盖 | `%USERPROFILE%\.codex\sessions` |
 | `AGY_BRAIN_DIR` | Antigravity 会话脑目录覆盖 | `%USERPROFILE%\.gemini\antigravity\brain` |

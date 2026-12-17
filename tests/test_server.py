@@ -22,6 +22,8 @@ EXPECTED_AGY_TOOLS = {
     "collab_read",
     "collab_list_channels",
     "collab_clear",
+    "collab_get_config",
+    "collab_set_config",
     "codex_list_sessions",
     "codex_read_session",
     "codex_exec",
@@ -34,6 +36,8 @@ EXPECTED_CODEX_TOOLS = {
     "collab_read",
     "collab_list_channels",
     "collab_clear",
+    "collab_get_config",
+    "collab_set_config",
     "agy_list_sessions",
     "agy_read_session",
     "agy_exec",
@@ -80,7 +84,43 @@ def test_role_tool_isolation() -> None:
         assert codex_tools == EXPECTED_CODEX_TOOLS, f"Codex mismatch: {codex_tools}"
 
     asyncio.run(_check())
-    print("[PASS] role_tool_isolation (antigravity=9 tools, codex=8 tools)")
+    print("[PASS] role_tool_isolation (antigravity=11 tools, codex=10 tools)")
+
+
+def test_model_config_profiles() -> None:
+    old_cfg = os.environ.get("AI_COLLAB_CONFIG")
+    with tempfile.TemporaryDirectory(prefix="collab_cfg_") as tmp_dir:
+        cfg_file = Path(tmp_dir) / "config.json"
+        os.environ["AI_COLLAB_CONFIG"] = str(cfg_file)
+        try:
+            default_cfg = server.load_model_config()
+            assert default_cfg["codex"]["review"]["effort"] == "high"
+            assert default_cfg["codex"]["work"]["effort"] == "medium"
+
+            saved = server.save_model_config(
+                backend="codex",
+                profile="review",
+                model="gpt-test-review",
+                effort="max",
+            )
+            assert saved["ok"] is True and cfg_file.is_file()
+
+            prof, mdl, eff = server._resolve_model_profile("codex", "review", "", "")
+            assert (prof, mdl, eff) == ("review", "gpt-test-review", "max")
+
+            prof2, mdl2, eff2 = server._resolve_model_profile(
+                "codex", "review", "override-model", "low"
+            )
+            assert (prof2, mdl2, eff2) == ("review", "override-model", "low")
+
+            bad = server.save_model_config("invalid", "review", model="x")
+            assert bad["ok"] is False
+        finally:
+            if old_cfg is None:
+                os.environ.pop("AI_COLLAB_CONFIG", None)
+            else:
+                os.environ["AI_COLLAB_CONFIG"] = old_cfg
+    print("[PASS] model_config_profiles")
 
 
 def test_board_crud_isolated() -> None:
@@ -223,11 +263,14 @@ def test_codex_exec_smoke() -> None:
         reasoning_effort="low",
         sandbox="read-only",
         ephemeral=True,
-        timeout_seconds=90,
+        timeout_seconds=120,
     )
     assert res["ok"] is True, f"codex_exec failed: {res}"
     assert "OK" in res["reply"], f"Unexpected reply: {res}"
-    print(f"[PASS] codex_exec_smoke (session_id={res['session_id']}, reply={res['reply']!r})")
+    assert res["profile"] == "review" and res["effort"] == "low"
+    print(
+        f"[PASS] codex_exec_smoke (session_id={res['session_id']}, model={res['model']!r}, effort={res['effort']!r})"
+    )
 
 
 def test_collect_git_review_context() -> None:
@@ -248,22 +291,24 @@ def test_agy_exec_smoke() -> None:
         prompt="Reply with exactly: OK",
         cwd=str(PROJECT_DIR),
         mode="plan",
-        timeout_seconds=90,
+        timeout_seconds=120,
     )
     assert res["ok"] is True, f"agy_exec (plan) failed: {res}"
     assert "OK" in res["reply"], f"Unexpected agy reply (plan): {res}"
+    assert res["profile"] == "review"
 
     res_auto = server.run_agy_exec(
         prompt="Do not modify any files or run any commands. Reply with exactly: OK",
         cwd=str(PROJECT_DIR),
         mode="auto",
         sandbox=True,
-        timeout_seconds=90,
+        timeout_seconds=120,
     )
     assert res_auto["ok"] is True, f"agy_exec (auto+sandbox) failed: {res_auto}"
     assert "OK" in res_auto["reply"], f"Unexpected agy reply (auto+sandbox): {res_auto}"
+    assert res_auto["profile"] == "work"
     print(
-        f"[PASS] agy_exec_smoke (plan_cid={res['conversation_id']}, auto_cid={res_auto['conversation_id']})"
+        f"[PASS] agy_exec_smoke (review_model={res['model']!r}, work_model={res_auto['model']!r})"
     )
 
 
@@ -271,6 +316,7 @@ def main() -> None:
     test_find_codex_exe()
     test_find_agy_exe()
     test_parse_agy_output()
+    test_model_config_profiles()
     test_role_tool_isolation()
     test_board_crud_isolated()
     test_real_session_readers()
