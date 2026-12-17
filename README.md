@@ -46,9 +46,9 @@ Antigravity（Gemini）与本地 Codex 桌面端/CLI 的**双向对称本地 MCP
 直接复制下面整段提示词，发送给 **Antigravity** 或 **Codex** 即可全自动完成克隆、依赖安装、双端注册、口令配置与测试：
 
 ```text
-请帮我把 https://github.com/KX-Works/codex-collab-mcp.git 自动安装并配置为 Antigravity 与 Codex 的双向协作 MCP，按以下步骤直接执行（不要覆盖我现有的其他配置）：
+请帮我把 https://github.com/kaixin42/codex-collab-mcp.git 自动安装并配置为 Antigravity 与 Codex 的双向协作 MCP，按以下步骤直接执行（不要覆盖我现有的其他配置）：
 
-1. 克隆仓库：将 https://github.com/KX-Works/codex-collab-mcp.git 克隆到我本机常用的项目目录（若已有则拉取最新），记住绝对路径 <repo-dir>。
+1. 克隆仓库：将 https://github.com/kaixin42/codex-collab-mcp.git 克隆到我本机常用的项目目录（若已有则拉取最新），记住绝对路径 <repo-dir>。
 2. 准备 Python 环境与 CLI：探测本机 Python 3.10+ 可执行文件的绝对路径 <python-exe>，并执行 `<python-exe> -m pip install -r <repo-dir>/requirements.txt`。同时检查本机是否已安装官方 `agy` CLI（Windows 默认在 `%LOCALAPPDATA%\agy\bin\agy.exe`），若未安装请提示或协助通过 `irm https://antigravity.google/cli/install.ps1 | iex` 安装并完成登录。
 3. 注册到 Antigravity：读取 %USERPROFILE%\.gemini\config\mcp_config.json（若不存在则创建基础结构 {"mcpServers": {}}；若已存在则完整保留原有其他 MCP），在 mcpServers 下新增或更新 "codex-collab"：
    - command: <python-exe>（使用正斜杠或正确转义的绝对路径）
@@ -68,7 +68,7 @@ Antigravity（Gemini）与本地 Codex 桌面端/CLI 的**双向对称本地 MCP
 #### 1. 克隆仓库并安装依赖
 
 ```bash
-git clone https://github.com/KX-Works/codex-collab-mcp.git
+git clone https://github.com/kaixin42/codex-collab-mcp.git
 cd codex-collab-mcp
 python -m pip install -r requirements.txt
 ```
