@@ -1,26 +1,44 @@
 # codex-collab-mcp
 
-Antigravity（Gemini）与本地 Codex 桌面端/CLI 的**双向对称本地 MCP 协作桥**。无需在两个窗口之间反复复制粘贴或通过 GUI/Computer Use 互相点击，通过“极简口令 + 共享白板 + 对话直读 + 双向无头 CLI 编排”实现**单窗口收口**的低损耗协作。
+Antigravity（Gemini）与本地 Codex 桌面端/CLI 的**双向对称本地 MCP 协作桥**。日常开发**不用在两个窗口间来回“交接 / 接手”**，也不用触发 GUI/Computer Use 互相点击：直接在主窗口后台派单、自动审查、双模型盲审，并坚持**单窗口收口**。
 
-> **单窗口收口原则**：谁在场，谁收口；被叫的一方只作为无头（headless）CLI 在后台提供独立审查或意见，严禁操作对方桌面窗口，最终仅由当前主窗口统一合并输出「双方共识 / 关键分歧 / 综合建议」。
+> **单窗口收口原则**：谁在场，谁收口；被叫的一方只作为无头（headless）CLI 在后台提供执行或独立审查，严禁操作对方桌面窗口，最终只看你当前所在窗口的唯一一份结论。
 
-## 极简 2~4 字口令速查
+## 核心用法（日常只需记住 2 句话）
 
-| 在哪里说 | 你只需要打这几个字 | 自动发生什么 |
+| 在哪里说 | 你只需要说 | 自动发生什么 |
 | :--- | :--- | :--- |
-| **Antigravity** | **`交接`** | 自动把当前方案浓缩发到白板（绑定当前项目路径，无需报频道名） |
-| **Codex 桌面端** | **`接手`** / **`接单`** | 自动读取白板或 Antigravity 最新对话，按方案开始执行 |
-| **Codex 桌面端** | **`看下 Gemini`** | 只读总结 Antigravity 最新对话/方案，不动手改代码 |
-| **Codex 桌面端** | **`交回去`** | 自动把本次改动摘要和验证结果写回白板 |
-| **Codex 桌面端** | **`让 Gemini 审`** / **`问下 Gemini`** | 后台无头调用 `agy_review` / `agy_exec`（`--mode plan` 只读），并在 Codex 当前窗口统一收口 |
-| **Antigravity** | **`审 Codex`** / **`看下 Codex`** | 自动读取 Codex 最新会话 + `git diff` 做审查 |
-| **Antigravity** | **`发给 Codex`** | 把当前结论直接排队投递进你 Codex 桌面端最新会话 |
-| **Antigravity** | **`让 Codex 做`** / **`让 Codex 审`** | 不切窗口，直接后台调用 `codex_exec` / `codex_review` |
-| **Antigravity** | **`问下 Codex`** | 以中立问题描述调 `codex_exec`（只读）盲审获取独立意见，并在当前窗口统一收口 |
+| **Antigravity** | **`让 Codex 做`** | 后台派单给 Codex 执行 → 完成后 **Antigravity 自动结合 `git diff` 审查并汇报**（有问题可直接沿原会话打回续修） |
+| **任意一端** | **`交叉审核`** | 自动按对象分流（代码改动 → `*_review`；方案/文档/问题 → 去偏见只读 `*_exec`）做双模型盲审，严禁 Computer Use，只在当前主窗口合并输出：**① 双方共识 ② 关键分歧 ③ 综合建议与待拍板项** |
+
+## 到底怎么用（2 个典型场景）
+
+1. **日常单窗口开发闭环（推荐）**：在 **Antigravity** 里讨论确定方案 → 直接说 **`让 Codex 做`** → Codex 在后台写完代码后，Antigravity 自动核查 `git status` / `git diff` 并给出审查结果；有问题继续让它按原 `session_id` 改，全程只盯 Antigravity 一个窗口。
+2. **随时随地双模型把关**：不管你在 **Antigravity** 还是 **Codex** 窗口干活，随时在当前窗口说 **`交叉审核`**（也可以带对象，如 `交叉审核当前改动`、`交叉审核这个方案`）→ 对方在后台无头只读盲审 → **你永远只看当前窗口这一份合并报告**，不会两边各出一份结论。
+
+### 可选：精细指定与双窗口手动协同口令（低频）
+
+<details>
+<summary>仅在需要显式指定工具或手动跨窗口接力时使用（点击展开）</summary>
+
+| 在哪里说 | 口令 | 说明 |
+| :--- | :--- | :--- |
+| **Antigravity** | `让 Codex 审` / `问下 Codex` | 显式指定走 `codex_review` 审代码，或只读 `codex_exec` 盲审方案，当前窗口收口 |
+| **Codex 桌面端** | `让 Gemini 审` / `问下 Gemini` | 显式指定走 `agy_review` 审代码，或只读 `agy_exec`（`--mode plan`）盲审方案，当前窗口收口 |
+| **Antigravity** | `审 Codex` / `看下 Codex` | 读取你 Codex 桌面端最新会话 + `git diff` 做核查 |
+| **Antigravity** | `发给 Codex` | 将结论直接排队投递进你 Codex 桌面端最新会话 |
+| **Antigravity → Codex** | `交接` → `接手` / `看下 Gemini` → `交回去` | 基于共享白板的跨窗口手动接力（移交执行权后以接棒窗口为准） |
+
+</details>
 
 ---
 
 ## 快速安装
+
+> **前置要求**：Codex 侧无头调用 Antigravity（`agy_exec` / `agy_review`）需本机已安装官方 Antigravity CLI（`agy`）：
+> ```powershell
+> irm https://antigravity.google/cli/install.ps1 | iex
+> ```
 
 ### 方式一：让 AI 自动安装（推荐）
 
@@ -30,14 +48,14 @@ Antigravity（Gemini）与本地 Codex 桌面端/CLI 的**双向对称本地 MCP
 请帮我把 https://github.com/KX-Works/codex-collab-mcp.git 自动安装并配置为 Antigravity 与 Codex 的双向协作 MCP，按以下步骤直接执行（不要覆盖我现有的其他配置）：
 
 1. 克隆仓库：将 https://github.com/KX-Works/codex-collab-mcp.git 克隆到我本机常用的项目目录（若已有则拉取最新），记住绝对路径 <repo-dir>。
-2. 准备 Python 环境：探测本机 Python 3.10+ 可执行文件的绝对路径 <python-exe>，并执行 `<python-exe> -m pip install -r <repo-dir>/requirements.txt`。
+2. 准备 Python 环境与 CLI：探测本机 Python 3.10+ 可执行文件的绝对路径 <python-exe>，并执行 `<python-exe> -m pip install -r <repo-dir>/requirements.txt`。同时检查本机是否已安装官方 `agy` CLI（Windows 默认在 `%LOCALAPPDATA%\agy\bin\agy.exe`），若未安装请提示或协助通过 `irm https://antigravity.google/cli/install.ps1 | iex` 安装并完成登录。
 3. 注册到 Antigravity：读取 %USERPROFILE%\.gemini\config\mcp_config.json（若不存在则创建基础结构 {"mcpServers": {}}；若已存在则完整保留原有其他 MCP），在 mcpServers 下新增或更新 "codex-collab"：
    - command: <python-exe>（使用正斜杠或正确转义的绝对路径）
    - args: ["<repo-dir>/server.py", "--role", "antigravity"]
 4. 注册到 Codex：定位本机 codex 可执行文件（Windows 微软商店版若不在 PATH，可通过 PowerShell `(Get-AppxPackage OpenAI.Codex | Select-Object -First 1).InstallLocation` 或注册表 AppModel Packages 查找并拼接 app\resources\codex.exe），若已有同名配置先确认后执行：
    `codex mcp add codex-collab -- <python-exe> <repo-dir>/server.py --role codex`
    并用 `codex mcp get codex-collab` 确认状态为 enabled。
-5. 配置极简口令（2~4 字触发）：
+5. 配置极简口令：
    - 将 <repo-dir>/examples/antigravity-skill.md 复制为 %USERPROFILE%\.gemini\config\skills\codex-collab\SKILL.md。
    - 检查 %USERPROFILE%\.codex\AGENTS.md，保留原有全部内容，仅在未包含 `## 与 Antigravity 协作` 时将 <repo-dir>/examples/codex-agents-snippet.md 追加到文件末尾。
 6. 跑测试并汇报：运行 `<python-exe> <repo-dir>/tests/test_server.py`，确认全部通过（ALL TESTS PASSED）后向我汇报安装路径与验证结果，并提醒我刷新 Antigravity MCP 列表、重启或新开 Codex 会话使其生效。
