@@ -20,6 +20,6 @@ description: >-
 - **“让 Codex 做”**：
   直接调用 `codex_exec(prompt=..., cwd=<cwd>)` 在后台执行，完成后结合 `git diff` 核验结果再向用户汇报。
 - **“让 Codex 审”**：
-  直接调用 `codex_review(cwd=<cwd>, mode="uncommitted")` 审查当前未提交改动（如用户指定分支或 commit 则对应切换 `mode`）。
+  直接调用 `codex_review(cwd=<cwd>, mode="uncommitted")` 审查当前未提交改动（如用户指定分支或 commit 则对应切换 `mode`）。禁止操作 Codex 桌面窗口；拿到结果后由当前 Antigravity 会话按「双方共识 / 关键分歧 / 综合建议与待拍板项」唯一收口。
 - **“问下 Codex”**：
-  去掉我方倾向性结论，提炼中立的背景与核心问题，调用 `codex_exec(prompt=..., cwd=<cwd>, sandbox="read-only", ephemeral=True)` 获取 Codex 独立意见，再汇总双方共识与分歧给用户拍板。
+  去掉我方倾向性结论，提炼中立的背景与核心问题，调用 `codex_exec(prompt=..., cwd=<cwd>, sandbox="read-only", ephemeral=True)` 获取 Codex 独立意见。禁止操作 Codex 桌面窗口；由当前 Antigravity 会话按「双方共识 / 关键分歧 / 综合建议与待拍板项」唯一收口给用户拍板。

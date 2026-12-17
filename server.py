@@ -6,6 +6,7 @@ import argparse
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -817,6 +818,298 @@ def run_codex_queue(
 
 
 # ---------------------------------------------------------------------------
+# Antigravity CLI Execution Helpers
+# ---------------------------------------------------------------------------
+
+
+def find_agy_exe() -> Path:
+    """Locate the installed Antigravity CLI (`agy`) executable dynamically."""
+    env_exe = os.environ.get("AGY_EXE", "").strip()
+    if env_exe:
+        p = Path(env_exe)
+        if p.is_file():
+            return p
+
+    for name in ("agy", "agy.exe"):
+        found = shutil.which(name)
+        if found:
+            p = Path(found)
+            if p.is_file():
+                return p
+
+    candidates: list[Path] = []
+    local_app_data = os.environ.get("LOCALAPPDATA", "").strip()
+    if local_app_data:
+        candidates.append(Path(local_app_data) / "agy" / "bin" / "agy.exe")
+    candidates.append(Path.home() / ".local" / "bin" / "agy.exe")
+    candidates.append(Path.home() / ".agy" / "bin" / "agy.exe")
+
+    for p in candidates:
+        if p.is_file():
+            return p
+
+    raise RuntimeError(
+        "未找到 Antigravity CLI (agy)。请执行 `irm https://antigravity.google/cli/install.ps1 | iex` 安装，或设置环境变量 AGY_EXE。"
+    )
+
+
+def _parse_agy_output(stdout_text: str) -> tuple[str, str]:
+    """Extract (conversation_id, reply_text) from `agy --output-format json` stdout."""
+    stripped = (stdout_text or "").strip()
+    if not stripped:
+        return "", ""
+
+    def _extract_obj(obj: Any) -> tuple[str, str] | None:
+        if not isinstance(obj, dict):
+            return None
+        cid = ""
+        for key in ("conversation_id", "session_id", "id"):
+            val = obj.get(key)
+            if isinstance(val, str) and val.strip():
+                cid = val.strip()
+                break
+        reply = ""
+        for key in ("response", "reply", "text", "last_agent_message", "message"):
+            val = obj.get(key)
+            if isinstance(val, str) and val.strip():
+                reply = val.strip()
+                break
+        if cid or reply:
+            return cid, reply
+        return None
+
+    try:
+        parsed = json.loads(stripped)
+        extracted = _extract_obj(parsed)
+        if extracted is not None:
+            return extracted
+    except json.JSONDecodeError:
+        pass
+
+    for line in reversed(stripped.splitlines()):
+        candidate = line.strip()
+        if not (candidate.startswith("{") and candidate.endswith("}")):
+            continue
+        try:
+            parsed = json.loads(candidate)
+        except json.JSONDecodeError:
+            continue
+        extracted = _extract_obj(parsed)
+        if extracted is not None:
+            return extracted
+
+    return "", stripped
+
+
+def run_agy_exec(
+    prompt: str,
+    cwd: str,
+    conversation_id: str = "",
+    mode: str = "plan",
+    model: str = "",
+    effort: str = "",
+    timeout_seconds: int = 300,
+) -> dict[str, Any]:
+    work_dir = Path(cwd)
+    if not work_dir.is_dir():
+        return {"ok": False, "error": f"工作目录不存在：{cwd}"}
+
+    clean_prompt = (prompt or "").strip()
+    if not clean_prompt:
+        return {"ok": False, "error": "prompt 不能为空。"}
+
+    if sys.platform == "win32" and len(clean_prompt) > 26000:
+        clean_prompt = _truncate_text(clean_prompt, 26000)
+
+    agy_exe = find_agy_exe()
+    norm_mode = (mode or "plan").strip().lower()
+    if norm_mode not in ("plan", "accept-edits", "auto"):
+        norm_mode = "plan"
+
+    cmd = [
+        str(agy_exe),
+        f"--print={clean_prompt}",
+        "--output-format",
+        "json",
+        "--mode",
+        norm_mode,
+        "--disable-slash-commands",
+    ]
+    cid = conversation_id.strip()
+    if cid:
+        cmd.extend(["--conversation", cid])
+    if model.strip():
+        cmd.extend(["--model", model.strip()])
+    if effort.strip():
+        cmd.extend(["--effort", effort.strip()])
+
+    try:
+        proc = subprocess.run(
+            cmd,
+            cwd=str(work_dir),
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            env=_utf8_env(),
+            timeout=max(10, timeout_seconds),
+        )
+        parsed_cid, reply = _parse_agy_output(proc.stdout)
+        stderr_tail = "\n".join(proc.stderr.strip().splitlines()[-15:])
+        return {
+            "ok": proc.returncode == 0,
+            "conversation_id": parsed_cid or cid,
+            "exit_code": proc.returncode,
+            "reply": reply,
+            "stderr_tail": stderr_tail,
+        }
+    except subprocess.TimeoutExpired:
+        return {"ok": False, "error": f"agy exec 超时（>{timeout_seconds}s）"}
+
+
+def _run_git_capture(work_dir: Path, args: list[str]) -> tuple[int, str, str]:
+    proc = subprocess.run(
+        ["git", *args],
+        cwd=str(work_dir),
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        env=_utf8_env(),
+        timeout=30,
+    )
+    return proc.returncode, proc.stdout.strip(), proc.stderr.strip()
+
+
+def _collect_git_review_context(
+    work_dir: Path,
+    mode: str,
+    base: str,
+    commit: str,
+    max_diff_chars: int = 18000,
+) -> tuple[bool, str]:
+    rc_top, _, err_top = _run_git_capture(work_dir, ["rev-parse", "--show-toplevel"])
+    if rc_top != 0:
+        return False, f"目标目录不是 Git 仓库或 git 不可用：{err_top or work_dir}"
+
+    norm_mode = (mode or "uncommitted").strip().lower()
+    sections: list[str] = []
+
+    if norm_mode == "base":
+        target_base = base.strip()
+        if not target_base:
+            return False, "mode='base' 时必须提供 base 分支名。"
+        diff_range = f"{target_base}...HEAD"
+        rc_stat, out_stat, err_stat = _run_git_capture(
+            work_dir, ["diff", "--stat", diff_range]
+        )
+        if rc_stat != 0:
+            return False, f"git diff --stat {diff_range} 失败：{err_stat}"
+        rc_diff, out_diff, err_diff = _run_git_capture(work_dir, ["diff", diff_range])
+        if rc_diff != 0:
+            return False, f"git diff {diff_range} 失败：{err_diff}"
+        if not out_stat and not out_diff:
+            return False, f"相对基线 {target_base} 没有任何变更。"
+        sections.append(f"### 变更统计 (git diff --stat {diff_range})\n{out_stat}")
+        sections.append(
+            f"### 变更详情 (git diff {diff_range})\n{_truncate_text(out_diff, max_diff_chars)}"
+        )
+
+    elif norm_mode == "commit":
+        target_commit = commit.strip()
+        if not target_commit:
+            return False, "mode='commit' 时必须提供 commit SHA。"
+        rc_stat, out_stat, err_stat = _run_git_capture(
+            work_dir, ["show", "--stat", target_commit]
+        )
+        if rc_stat != 0:
+            return False, f"git show --stat {target_commit} 失败：{err_stat}"
+        rc_diff, out_diff, err_diff = _run_git_capture(
+            work_dir, ["show", "--format=medium", target_commit]
+        )
+        if rc_diff != 0:
+            return False, f"git show {target_commit} 失败：{err_diff}"
+        sections.append(f"### 提交摘要 (git show --stat {target_commit})\n{out_stat}")
+        sections.append(
+            f"### 提交详情 (git show {target_commit})\n{_truncate_text(out_diff, max_diff_chars)}"
+        )
+
+    else:
+        _, out_status, _ = _run_git_capture(work_dir, ["status", "--short"])
+        rc_head, _, _ = _run_git_capture(work_dir, ["rev-parse", "--verify", "HEAD"])
+        if rc_head == 0:
+            _, out_stat, _ = _run_git_capture(work_dir, ["diff", "--stat", "HEAD"])
+            _, out_diff, _ = _run_git_capture(work_dir, ["diff", "HEAD"])
+        else:
+            _, out_stat, _ = _run_git_capture(work_dir, ["diff", "--stat"])
+            _, diff_unstaged, _ = _run_git_capture(work_dir, ["diff"])
+            _, diff_staged, _ = _run_git_capture(work_dir, ["diff", "--cached"])
+            out_diff = "\n".join(p for p in (diff_staged, diff_unstaged) if p)
+
+        if not out_status and not out_diff:
+            return False, "当前工作区没有未提交的变更。"
+        if out_status:
+            sections.append(f"### 工作区状态 (git status --short)\n{out_status}")
+        if out_stat:
+            sections.append(f"### 变更统计\n{out_stat}")
+        if out_diff:
+            sections.append(
+                f"### 变更详情\n{_truncate_text(out_diff, max_diff_chars)}"
+            )
+        else:
+            sections.append(
+                "### 说明\n当前仅存在未跟踪新文件（见 git status），如有需要请以只读方式查看对应文件。"
+            )
+
+    return True, "\n\n".join(sections)
+
+
+def run_agy_review(
+    cwd: str,
+    mode: str = "uncommitted",
+    base: str = "",
+    commit: str = "",
+    prompt: str = "",
+    model: str = "",
+    effort: str = "",
+    timeout_seconds: int = 300,
+) -> dict[str, Any]:
+    work_dir = Path(cwd)
+    if not work_dir.is_dir():
+        return {"ok": False, "error": f"工作目录不存在：{cwd}"}
+
+    ok, context_or_err = _collect_git_review_context(
+        work_dir=work_dir,
+        mode=mode,
+        base=base,
+        commit=commit,
+    )
+    if not ok:
+        return {"ok": False, "error": context_or_err}
+
+    review_prompt_parts = [
+        "请作为独立只读代码审查员（plan 模式，不要修改任何文件），严格审查以下 Git 变更中的逻辑缺陷、边界漏洞、安全隐患、并发/性能问题及测试缺口。",
+        "请按优先级列出发现的问题（标注严重程度、文件与位置、原因及修复建议）；若未发现实质性问题，也请明确说明已检查项及潜在残余风险。",
+        "注意：若 diff 因长度被截断，你可在当前工作目录下以只读方式查看相关文件以确认细节。",
+        context_or_err,
+    ]
+    extra = (prompt or "").strip()
+    if extra:
+        review_prompt_parts.append(f"### 补充审查关注点\n{extra}")
+
+    return run_agy_exec(
+        prompt="\n\n".join(review_prompt_parts),
+        cwd=cwd,
+        mode="plan",
+        model=model,
+        effort=effort,
+        timeout_seconds=timeout_seconds,
+    )
+
+
+# ---------------------------------------------------------------------------
 # Antigravity Transcript Parsers
 # ---------------------------------------------------------------------------
 
@@ -1158,6 +1451,50 @@ def build_server(role: str = "all") -> FastMCP:
                 conversation_id=conversation_id,
                 last_turns=last_turns,
                 max_chars_per_msg=max_chars_per_msg,
+            )
+
+        @server.tool()
+        def agy_exec(
+            prompt: str,
+            cwd: str,
+            conversation_id: str = "",
+            mode: str = "plan",
+            model: str = "",
+            effort: str = "",
+            timeout_seconds: int = 300,
+        ) -> dict[str, Any]:
+            """无头调用本地 Antigravity CLI (`agy`) 执行只读审查或独立讨论（默认 plan 只读，支持 conversation_id 续聊，不操作桌面窗口）。"""
+            return run_agy_exec(
+                prompt=prompt,
+                cwd=cwd,
+                conversation_id=conversation_id,
+                mode=mode,
+                model=model,
+                effort=effort,
+                timeout_seconds=timeout_seconds,
+            )
+
+        @server.tool()
+        def agy_review(
+            cwd: str,
+            mode: str = "uncommitted",
+            base: str = "",
+            commit: str = "",
+            prompt: str = "",
+            model: str = "",
+            effort: str = "",
+            timeout_seconds: int = 300,
+        ) -> dict[str, Any]:
+            """无头调用本地 Antigravity CLI (`agy`) 对仓库变更进行只读代码审查（uncommitted / base / commit），不操作桌面窗口。"""
+            return run_agy_review(
+                cwd=cwd,
+                mode=mode,
+                base=base,
+                commit=commit,
+                prompt=prompt,
+                model=model,
+                effort=effort,
+                timeout_seconds=timeout_seconds,
             )
 
     return server

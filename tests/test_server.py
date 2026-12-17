@@ -36,6 +36,8 @@ EXPECTED_CODEX_TOOLS = {
     "collab_clear",
     "agy_list_sessions",
     "agy_read_session",
+    "agy_exec",
+    "agy_review",
 }
 
 
@@ -43,6 +45,28 @@ def test_find_codex_exe() -> None:
     exe = server.find_codex_exe()
     assert exe.is_file(), f"codex.exe not found: {exe}"
     print(f"[PASS] find_codex_exe -> {exe}")
+
+
+def test_find_agy_exe() -> None:
+    exe = server.find_agy_exe()
+    assert exe.is_file(), f"agy.exe not found: {exe}"
+    print(f"[PASS] find_agy_exe -> {exe}")
+
+
+def test_parse_agy_output() -> None:
+    cid, reply = server._parse_agy_output(
+        '{"conversation_id":"abc-123","status":"SUCCESS","response":"OK\\n"}'
+    )
+    assert cid == "abc-123" and reply == "OK", (cid, reply)
+
+    cid2, reply2 = server._parse_agy_output(
+        'Fetching info...\n{"conversation_id":"def-456","response":"Done"}'
+    )
+    assert cid2 == "def-456" and reply2 == "Done", (cid2, reply2)
+
+    cid3, reply3 = server._parse_agy_output("plain text response")
+    assert cid3 == "" and reply3 == "plain text response", (cid3, reply3)
+    print("[PASS] parse_agy_output")
 
 
 def test_role_tool_isolation() -> None:
@@ -56,7 +80,7 @@ def test_role_tool_isolation() -> None:
         assert codex_tools == EXPECTED_CODEX_TOOLS, f"Codex mismatch: {codex_tools}"
 
     asyncio.run(_check())
-    print("[PASS] role_tool_isolation (antigravity=9 tools, codex=6 tools)")
+    print("[PASS] role_tool_isolation (antigravity=9 tools, codex=8 tools)")
 
 
 def test_board_crud_isolated() -> None:
@@ -206,13 +230,44 @@ def test_codex_exec_smoke() -> None:
     print(f"[PASS] codex_exec_smoke (session_id={res['session_id']}, reply={res['reply']!r})")
 
 
+def test_collect_git_review_context() -> None:
+    ok, ctx = server._collect_git_review_context(
+        work_dir=PROJECT_DIR,
+        mode="commit",
+        base="",
+        commit="HEAD",
+        max_diff_chars=2000,
+    )
+    assert ok is True, f"commit context failed: {ctx}"
+    assert "提交摘要" in ctx and "提交详情" in ctx, ctx
+    print("[PASS] collect_git_review_context")
+
+
+def test_agy_exec_smoke() -> None:
+    res = server.run_agy_exec(
+        prompt="Reply with exactly: OK",
+        cwd=str(PROJECT_DIR),
+        mode="plan",
+        timeout_seconds=90,
+    )
+    assert res["ok"] is True, f"agy_exec failed: {res}"
+    assert "OK" in res["reply"], f"Unexpected agy reply: {res}"
+    print(
+        f"[PASS] agy_exec_smoke (conversation_id={res['conversation_id']}, reply={res['reply']!r})"
+    )
+
+
 def main() -> None:
     test_find_codex_exe()
+    test_find_agy_exe()
+    test_parse_agy_output()
     test_role_tool_isolation()
     test_board_crud_isolated()
     test_real_session_readers()
+    test_collect_git_review_context()
     test_stdio_mcp_handshake()
     test_codex_exec_smoke()
+    test_agy_exec_smoke()
     print("ALL TESTS PASSED")
 
 

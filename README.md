@@ -1,6 +1,8 @@
 # codex-collab-mcp
 
-Antigravity（Gemini）与本地 Codex 桌面端/CLI 的**双向本地 MCP 协作桥**。无需在两个窗口之间反复复制粘贴完整对话，通过“极简口令 + 共享白板 + 对话直读 + CLI 编排”实现低上下文损耗协作。
+Antigravity（Gemini）与本地 Codex 桌面端/CLI 的**双向对称本地 MCP 协作桥**。无需在两个窗口之间反复复制粘贴或通过 GUI/Computer Use 互相点击，通过“极简口令 + 共享白板 + 对话直读 + 双向无头 CLI 编排”实现**单窗口收口**的低损耗协作。
+
+> **单窗口收口原则**：谁在场，谁收口；被叫的一方只作为无头（headless）CLI 在后台提供独立审查或意见，严禁操作对方桌面窗口，最终仅由当前主窗口统一合并输出「双方共识 / 关键分歧 / 综合建议」。
 
 ## 极简 2~4 字口令速查
 
@@ -10,10 +12,11 @@ Antigravity（Gemini）与本地 Codex 桌面端/CLI 的**双向本地 MCP 协�
 | **Codex 桌面端** | **`接手`** / **`接单`** | 自动读取白板或 Antigravity 最新对话，按方案开始执行 |
 | **Codex 桌面端** | **`看下 Gemini`** | 只读总结 Antigravity 最新对话/方案，不动手改代码 |
 | **Codex 桌面端** | **`交回去`** | 自动把本次改动摘要和验证结果写回白板 |
+| **Codex 桌面端** | **`让 Gemini 审`** / **`问下 Gemini`** | 后台无头调用 `agy_review` / `agy_exec`（`--mode plan` 只读），并在 Codex 当前窗口统一收口 |
 | **Antigravity** | **`审 Codex`** / **`看下 Codex`** | 自动读取 Codex 最新会话 + `git diff` 做审查 |
 | **Antigravity** | **`发给 Codex`** | 把当前结论直接排队投递进你 Codex 桌面端最新会话 |
 | **Antigravity** | **`让 Codex 做`** / **`让 Codex 审`** | 不切窗口，直接后台调用 `codex_exec` / `codex_review` |
-| **Antigravity** | **`问下 Codex`** | 以中立问题描述调 `codex_exec`（只读）盲审获取独立意见 |
+| **Antigravity** | **`问下 Codex`** | 以中立问题描述调 `codex_exec`（只读）盲审获取独立意见，并在当前窗口统一收口 |
 
 ---
 
@@ -101,6 +104,8 @@ codex mcp add codex-collab -- python <repo-dir>/server.py --role codex
 
 ### 3. Codex 侧专属工具（`--role codex`）
 - `agy_list_sessions` / `agy_read_session`：直读 Antigravity 的最新或指定对话摘要与正文
+- `agy_exec`：后台无头调用本地 Antigravity CLI (`agy`) 执行只读讨论或独立分析（默认 `--mode plan`，支持 `conversation_id` 续聊，不操作桌面窗口）
+- `agy_review`：采集当前仓库变更（`uncommitted` / `base` / `commit`）并无头调用 `agy` 执行只读盲审，不操作桌面窗口
 
 ---
 
@@ -109,6 +114,7 @@ codex mcp add codex-collab -- python <repo-dir>/server.py --role codex
 | 环境变量 | 说明 | 默认值 |
 | :--- | :--- | :--- |
 | `CODEX_EXE` | 手动指定 `codex.exe` 可执行文件路径 | 自动从注册表 / Appx / WindowsApps 动态定位 |
+| `AGY_EXE` | 手动指定 `agy.exe` 可执行文件路径 | 自动从 `PATH` / `%LOCALAPPDATA%\agy\bin\agy.exe` 定位 |
 | `AI_COLLAB_DATA_DIR` | 共享白板 `board.json` 存储目录 | `<repo-dir>/data`（已在 `.gitignore` 中忽略） |
 | `CODEX_SESSIONS_DIR` | Codex 会话目录覆盖 | `%USERPROFILE%\.codex\sessions` |
 | `AGY_BRAIN_DIR` | Antigravity 会话脑目录覆盖 | `%USERPROFILE%\.gemini\antigravity\brain` |
